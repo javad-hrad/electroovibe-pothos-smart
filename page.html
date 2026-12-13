@@ -1,0 +1,150 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>گلخانه پتوس</title>
+<style>
+body{font-family:Tahoma,sans-serif;background:#e8f5e9;text-align:center;margin:0;padding:14px;color:#333}
+.card{background:#fff;border-radius:14px;padding:16px;max-width:400px;margin:10px auto;box-shadow:0 3px 8px rgba(0,0,0,.15)}
+h1{color:#2e7d32;font-size:21px;margin:4px 0}
+h2{font-size:15px;color:#2e7d32;margin:6px 0 10px}
+.val{font-size:46px;font-weight:bold;color:#1b5e20}
+.st{padding:10px;border-radius:8px;font-size:15px;margin:8px 0}
+.dry{background:#ffccbc;color:#bf360c}
+.wet{background:#b3e5fc;color:#01579b}
+.ok{background:#c8e6c9;color:#1b5e20}
+.warn{background:#fff3cd;color:#8a6d00}
+.row{margin:8px 0;font-size:14px}
+input{width:64px;padding:7px;font-size:14px;border:1px solid #ccc;border-radius:6px;text-align:center}
+button{background:#4CAF50;color:#fff;border:0;padding:10px 16px;font-size:14px;border-radius:8px;margin:4px;cursor:pointer}
+.off{background:#f44336}
+.gray{background:#607d8b}
+.chip{display:inline-block;background:#f1f8e9;color:#33691e;border:1px solid #aed581;border-radius:20px;padding:8px 14px;font-size:13px;margin:3px;cursor:pointer}
+.chip.on{background:#4CAF50;color:#fff;border-color:#4CAF50}
+.plantname{font-size:15px;color:#555;margin-top:2px}
+.modechip{display:inline-block;font-size:11px;background:#e3f2fd;color:#1565c0;border-radius:10px;padding:2px 8px;margin:0 4px}
+small{color:#888}
+hr{border:0;border-top:1px solid #eee;margin:12px 0}
+summary{cursor:pointer;color:#2e7d32;font-size:14px}
+</style>
+</head>
+<body>
+<h1>🌿 گلخانه هوشمند پتوس</h1>
+
+<div class="card">
+  <div class="plantname">🌸 گیاه فعال: <b id="plant">--</b><span class="modechip" id="mode">--</span></div>
+  <div class="val" id="m">--</div>
+  <div class="st ok" id="st">در حال دریافت...</div>
+  <div class="row" id="extra"></div>
+  <button class="off" id="faultbtn" style="display:none" onclick="clearFault()">رفع خطا و ادامه آبیاری خودکار</button>
+</div>
+
+<div class="card">
+  <h2>انتخاب گیاه (تنظیمات پیش‌فرض)</h2>
+  <div id="chips"></div>
+  <small>با انتخاب نام گیاه، آستانه‌ها و زمان‌ها خودکار تنظیم می‌شوند</small>
+</div>
+
+<div class="card">
+  <h2>تنظیمات آبیاری</h2>
+  <div class="row">شروع آبیاری: <input id="d" type="number" min="1" max="99"> ٪ (رطوبت کمتر از این)</div>
+  <div class="row">توقف آبیاری: <input id="w" type="number" min="2" max="100"> ٪ (رطوبت بیشتر از این)</div>
+  <div class="row">مدت هر آبیاری: <input id="ws" type="number" min="1" max="600"> ثانیه</div>
+  <div class="row">حداکثر آبیاری خودکار در روز: <input id="mpd" type="number" min="1" max="48"> بار</div>
+  <div class="row">فاصله بین آبیاری‌ها: <input id="pm" type="number" min="0" max="1440"> دقیقه و <input id="ps" type="number" min="0" max="59"> ثانیه</div>
+  <button onclick="save()">💾 ذخیره تنظیمات من</button>
+  <hr>
+  <details>
+    <summary>کالیبراسیون سنسور (پیشرفته)</summary>
+    <div class="row">عدد خام در هوای خشک: <input id="cd" type="number" min="1" max="4095"></div>
+    <div class="row">عدد خام داخل آب: <input id="cw" type="number" min="1" max="4095"></div>
+    <button onclick="saveCal()">ذخیره کالیبراسیون</button>
+  </details>
+</div>
+
+<div class="card">
+  <h2>نمودار رطوبت و تاریخچه آبیاری</h2>
+  <canvas id="chart" width="360" height="120" style="width:100%;background:#f7fbf7;border-radius:8px"></canvas>
+  <div class="row" id="events" style="text-align:right"></div>
+</div>
+
+<div class="card">
+  <button id="p" onclick="tog()">روشن کردن پمپ (دستی)</button>
+  <button class="gray" onclick="doReset()">بازنشانی همه تنظیمات</button>
+  <hr>
+  <p><small>مقدار خام سنسور: <span id="r">--</span> | آدرس سایت: 192.168.4.1</small></p>
+</div>
+
+<script>
+var PLANTS=[["pothos","پتوس"],["syngonium","سینگونیوم"],["philodendron","فیلودندرون"],["peacelily","اسپاتی‌فیلوم"],["ficus","فیکوس بنجامین"],["africanviolet","بنفشه آفریقایی"],["cactus","کاکتوس و ساکولنت"]];
+var filled=false;
+function $(i){return document.getElementById(i)}
+function get(u,cb){var x=new XMLHttpRequest();x.open('GET',u,true);x.onload=function(){try{cb(JSON.parse(x.responseText))}catch(e){}};x.send()}
+function fill(j){
+  $('d').value=j.thDry;$('w').value=j.thWet;$('ws').value=j.waterSec;
+  $('pm').value=Math.floor(j.pauseSec/60);$('ps').value=j.pauseSec%60;
+  $('cd').value=j.calDry;$('cw').value=j.calWet;$('mpd').value=j.maxPerDay||6;
+  $('plant').innerText=j.plant;
+  $('mode').innerText=j.custom?'سفارشی':'پیش‌فرض ذخیره‌شده';
+  var chips=document.getElementsByClassName('chip');
+  for(var i=0;i<chips.length;i++){chips[i].className=(chips[i].getAttribute('data-id')===j.plantId&&!j.custom)?'chip on':'chip'}
+}
+function buildChips(){
+  var h='';
+  for(var i=0;i<PLANTS.length;i++){h+='<span class="chip" data-id="'+PLANTS[i][0]+'" onclick="applyPlant(\''+PLANTS[i][0]+'\')">'+PLANTS[i][1]+'</span>'}
+  $('chips').innerHTML=h;
+}
+function applyPlant(id){get('/plant?id='+id,function(j){fill(j);up()})}
+function save(){
+  var d=parseInt($('d').value),w=parseInt($('w').value);
+  if(!(d>0)||!(w>0)||w<=d){alert('توقف آبیاری باید بزرگ‌تر از شروع آبیاری باشد!');return}
+  get('/set?thDry='+d+'&thWet='+w+'&waterSec='+(parseInt($('ws').value)||1)+'&pauseMin='+(parseInt($('pm').value)||0)+'&pauseSec='+(parseInt($('ps').value)||0)+'&maxPerDay='+(parseInt($('mpd').value)||6),function(j){fill(j);up();alert('تنظیمات شما ذخیره شد ✓ با قطع برق هم پاک نمی‌شود')})
+}
+function saveCal(){get('/set?calDry='+(parseInt($('cd').value)||4095)+'&calWet='+(parseInt($('cw').value)||850),function(j){fill(j);up();alert('کالیبراسیون ذخیره شد ✓')})}
+function clearFault(){get('/clearFault',function(){up()})}
+function fmtWait(s){if(s>=3600)return Math.floor(s/3600)+' ساعت و '+Math.floor(s%3600/60)+' دقیقه';if(s>=60)return Math.floor(s/60)+' دقیقه و '+(s%60)+' ثانیه';return s+' ثانیه'}
+function drawHist(){
+  get('/history?t='+Date.now(),function(j){
+    var c=$('chart'),x=c.getContext('2d');x.clearRect(0,0,360,120);
+    x.strokeStyle='#c8e6c9';x.beginPath();x.moveTo(0,120-30*1.2);x.lineTo(360,120-30*1.2);x.stroke();
+    var h=j.history;
+    if(h.length>1){x.strokeStyle='#2e7d32';x.lineWidth=2;x.beginPath();
+      for(var i=0;i<h.length;i++){var px=i/(h.length-1)*358+1,py=118-h[i]*1.15;i?x.lineTo(px,py):x.moveTo(px,py)}
+      x.stroke()}
+    else{x.fillStyle='#888';x.font='13px Tahoma';x.fillText('داده نمودار هر دقیقه ثبت می‌شود...',90,60)}
+    var ev=j.events.slice(-8).reverse(),t='';
+    for(var i=0;i<ev.length;i++){var e=ev[i];
+      t+='<div>💧 '+(e.kind=='auto'?'خودکار':'دستی')+' | '+e.dur+' ثانیه | رطوبت '+e.before+'٪ ← '+e.after+'٪</div>'}
+    $('events').innerHTML=t||'<small>هنوز آبیاری ثبت نشده است</small>';
+  })
+}
+function tog(){get('/togglePump',function(){up()})}
+function doReset(){if(confirm('همه تنظیمات به حالت اولیه برمی‌گردد. مطمئنی؟')){get('/reset',function(){location.reload()})}}
+function up(){
+  get('/data?t='+Date.now(),function(j){
+    $('m').innerText=j.moisture+'%';
+    $('r').innerText=j.raw;
+    var s=$('st');
+    if(!j.sensorOK){s.innerText='سنسور متصل نیست یا غیرفعال است — فقط پمپ دستی کار می‌کند';s.className='st warn'}
+    else if(j.isPumping){s.innerText='در حال آبیاری...';s.className='st wet'}
+    else if(j.moisture<j.thDry){s.innerText='خاک خشک است — نیاز به آب';s.className='st dry'}
+    else if(j.moisture>j.thWet){s.innerText='خاک مرطوب است';s.className='st wet'}
+    else{s.innerText='رطوبت متعادل است';s.className='st ok'}
+    var ex='';
+    if(j.fault){s.innerText='⚠️ خطا: بعد از چند آبیاری رطوبت بالا نیامد؛ سنسور، پمپ و مخزن آب را چک کن. آبیاری خودکار متوقف است.';s.className='st dry';$('faultbtn').style.display='inline-block'}
+    else{$('faultbtn').style.display='none';
+      if(j.moisture<j.thDry&&j.waitSec>0)ex='آبیاری بعدی تا '+fmtWait(j.waitSec)+' دیگر';
+      ex+=(ex?' | ':'')+'آبیاری خودکار امروز: '+(j.autoToday||0)+' از '+(j.maxPerDay||6)}
+    $('extra').innerText=ex;
+    var b=$('p');
+    if(j.isPumping){b.innerText='خاموش کردن پمپ (روشن)';b.className='off'}
+    else{b.innerText='روشن کردن پمپ (دستی)';b.className=''}
+    if(!filled){fill(j);filled=true}
+    $('plant').innerText=j.plant;
+  })
+}
+buildChips();up();drawHist();setInterval(up,2000);setInterval(drawHist,30000);
+</script>
+</body>
+</html>
